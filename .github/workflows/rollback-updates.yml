@@ -1,8 +1,9 @@
 name: Rollback update channel
 
-# Re-points the auto-update feed (latest*.yml on Cloudflare R2) at a
-# previously published release, without rebuilding anything. Use when a
-# bad version reached the update channel and users must stop receiving it.
+# Re-points the auto-update feeds (latest*.yml and the stable*.yml mirrors on
+# Cloudflare R2) at a previously published release, without rebuilding
+# anything. Use when a bad version reached an update channel and users must
+# stop receiving it.
 
 on:
   workflow_dispatch:
@@ -17,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download latest*.yml from release v${{ github.event.inputs.version }}
+      - name: Download latest*.yml and stable*.yml from release v${{ github.event.inputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -25,6 +26,7 @@ jobs:
           gh release download "v${{ github.event.inputs.version }}" \
             --repo "${{ github.repository }}" \
             --pattern 'latest*.yml' \
+            --pattern 'stable*.yml' \
             --dir ymls
           echo "=== Files to restore ==="
           ls -la ymls/
@@ -40,7 +42,7 @@ jobs:
         env:
           R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
-          for f in ymls/latest*.yml; do
+          for f in ymls/latest*.yml ymls/stable*.yml; do
             echo "Uploading $(basename "$f")..."
             aws s3 cp "$f" "s3://alma-updates/$(basename "$f")" \
               --endpoint-url "$R2_ENDPOINT"
