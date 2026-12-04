@@ -390,9 +390,39 @@ jobs:
             fi
           done
 
+      # Stable update channel (#663). The `latest` channel chases every tag;
+      # the `stable` channel is the same feeds under a second name, so a user
+      # who opts into "stable" in the app can check on a slower, weekly
+      # schedule instead of being pulled along by every release. Both channels
+      # are served from the one build: each `latest*.yml` is mirrored to
+      # `stable*.yml` with identical artifacts, blockmaps and release notes, so
+      # the app can resolve `stable-{platform}.yml` exactly like
+      # `latest-{platform}.yml`. The hold-back step below keeps both channels
+      # moving forward only, so a slow or re-run older release can never roll
+      # the stable channel backwards either.
+      - name: Create stable channel feeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          made=0
+          for yml in dist-electron/latest*.yml; do
+            [ -f "$yml" ] || continue
+            # dist-electron/latest.yml -> dist-electron/stable.yml
+            # dist-electron/latest-mac.yml -> dist-electron/stable-mac.yml
+            stable="dist-electron/stable${yml#dist-electron/latest}"
+            cp "$yml" "$stable"
+            echo "mirrored $(basename "$yml") -> $(basename "$stable")"
+            made=$((made + 1))
+          done
+          if [ "$made" -eq 0 ]; then
+            echo "::warning::no latest feeds to mirror into the stable channel"
+          fi
+          ls -1 dist-electron/*.yml
+
       # Feeds only move forward. A slow or re-run older release must not put
-      # its latest*.yml over a newer one on the CDN and downgrade everyone; it
-      # still uploads its artifacts and gets its GitHub release.
+      # its latest*.yml (or its stable*.yml mirror) over a newer one on the
+      # CDN and downgrade everyone; it still uploads its artifacts and gets its
+      # GitHub release.
       - name: Hold back feeds a newer release already published
         id: feeds
         shell: bash
@@ -402,7 +432,7 @@ jobs:
           set -euo pipefail
           this="${{ inputs.version }}"
           : > /tmp/held-feeds
-          for entry in dist-electron/latest*.yml; do
+          for entry in dist-electron/latest*.yml dist-electron/stable*.yml; do
             [ -f "$entry" ] || continue
             feed=$(basename "$entry")
             live=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' "$UPDATES_BASE_URL/$feed" 2>/dev/null \
@@ -435,13 +465,14 @@ jobs:
           set -euo pipefail
           # Artifacts first, feeds last. The old `ls | xargs` uploaded in
           # arbitrary order, so a latest-*.yml could go live while the file it
-          # advertises was still in flight — the v0.4.231 404 window.
+          # advertises was still in flight — the v0.4.231 404 window. The
+          # stable*.yml mirrors go up alongside the latest feeds, last.
           artifacts=()
           feeds=()
           for entry in dist-electron/*; do
             [ -f "$entry" ] || continue
             case "$(basename "$entry")" in
-              latest*.yml)
+              (latest*.yml|stable*.yml)
                 grep -qx "$(basename "$entry")" /tmp/held-feeds || feeds+=("$(basename "$entry")") ;;
               *) artifacts+=("$(basename "$entry")") ;;
             esac
@@ -704,13 +735,14 @@ jobs:
           }
           check_feeds() {
           problems=0
-          for feed in latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml; do
+          for feed in latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml stable.yml stable-mac.yml stable-linux.yml stable-linux-arm64.yml; do
             code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' -o /tmp/feed.yml \
                      -w '%{http_code}' "$UPDATES_BASE_URL/$feed" || true)
             # Releases before the linux arm64 leg existed never published this
-            # feed (v0.4.100 has none). Re-announcing such a tag must not fail
-            # the gate, so a 404 here is only a warning.
-            if [ "$code" = "404" ] && [ "$feed" = "latest-linux-arm64.yml" ]; then
+            # feed (v0.4.100 has none), and the stable channel is newer than
+            # any old tag. Re-announcing such a tag must not fail the gate, so
+            # a 404 for those is only a warning.
+            if [ "$code" = "404" ] && { [ "$feed" = "latest-linux-arm64.yml" ] || [[ "$feed" == stable* ]]; }; then
               echo "::warning::$feed is not published for this release — skipped"
               continue
             fi
