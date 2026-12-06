@@ -1,5 +1,7 @@
 # alma-releases
 
-This is just a repository for archiving, no discussions will be held here. If you need to discuss, please go to https://feedback.alma.now
+Alma's release builds live here.
 
-For specific information, please visit the Alma official website: https://alma.now
+Bug reports and feature requests: open an issue here, or come to the Discord server at https://discord.gg/h5brCvjVDM, where replies are quickest.
+
+For everything else, visit the Alma website: https://alma.now
