@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 到 Discord 反馈问题 / Report on Discord
+    url: https://discord.gg/h5brCvjVDM
+    about: 问题反馈和功能建议请到 Discord，这里的 issue 不再跟进。Bug reports and feature requests go to our Discord server; issues here are not tracked.
