@@ -242,11 +242,26 @@ jobs:
           fi
 
       # Generate changelog BEFORE uploading so we only upload yml files once
+      # The notes start at the last tag that was published, not the tag just
+      # before: a newer tag cancels a release still queued or building, so the
+      # tag before is often one that never shipped, and starting there left
+      # its changes out of every release's notes (Discord: humorce).
       - name: Get previous tag
         id: prev_tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           CURRENT_TAG="v${{ inputs.version }}"
-          PREV_TAG=$(git tag --sort=-v:refname | grep -A1 "^${CURRENT_TAG}$" | tail -1)
+          PUBLISHED=$(gh release list -R "${{ github.repository }}" -L 200 --exclude-drafts --json tagName -q '.[].tagName' 2>/dev/null || true)
+          PREV_TAG=""
+          if [ -n "$PUBLISHED" ]; then
+            for t in $(git tag --sort=-v:refname | sed -n "/^${CURRENT_TAG}\$/,\$p" | tail -n +2 | head -300); do
+              if printf '%s\n' "$PUBLISHED" | grep -qxF "$t"; then PREV_TAG=$t; break; fi
+            done
+          fi
+          if [ -z "$PREV_TAG" ]; then
+            PREV_TAG=$(git tag --sort=-v:refname | grep -A1 "^${CURRENT_TAG}$" | tail -1)
+          fi
           if [ "$PREV_TAG" = "$CURRENT_TAG" ] || [ -z "$PREV_TAG" ]; then
             PREV_TAG=$(git tag --sort=-v:refname | head -2 | tail -1)
           fi
