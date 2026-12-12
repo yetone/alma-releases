@@ -439,6 +439,38 @@ jobs:
           aws configure set aws_secret_access_key ${{ secrets.R2_SECRET_ACCESS_KEY }}
           aws configure set default.region auto
 
+      # The update dialog's notes, translations included, for every version
+      # since the user's (desktop-native/internal/nupdate/notes.go) also live
+      # at updates.alma.now/release-notes.json: the GitHub releases' tag and
+      # body, this release's own on top. Alma reads them from GitHub, which
+      # many users in China can't reach, and they then saw only the feed's
+      # English notes in a Chinese UI (Discord: 光明). Written before the
+      # feeds go live, so a new version's notes are there when it's offered.
+      # A failure here leaves the client on GitHub, as before.
+      - name: Publish the release notes list
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          body=/tmp/release-body.md
+          [ -s "$body" ] || body=/tmp/changelog.md
+          # Drafts (a cancelled leg's) sit on top of the list: past them.
+          gh api "repos/${{ github.repository }}/releases?per_page=60" > /tmp/releases.json
+          jq --arg tag "v${{ inputs.version }}" --rawfile body "$body" \
+            '([{tag_name: $tag, body: $body, draft: false, prerelease: false}] + [.[] | select(.tag_name != $tag and (.draft | not) and (.prerelease | not)) | {tag_name, body, draft, prerelease}])[:30]' \
+            /tmp/releases.json > /tmp/release-notes.json
+          echo "$(jq length /tmp/release-notes.json) releases, $(stat -c%s /tmp/release-notes.json) bytes"
+          for attempt in 1 2 3; do
+            if aws s3 cp /tmp/release-notes.json s3://alma-updates/release-notes.json --endpoint-url "$R2_ENDPOINT" --content-type application/json --cache-control max-age=60; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
       # Each file gets 4 tries: R2 sometimes loses a part of a big multipart
       # upload (v0.4.235's linux-arm64 AppImage failed with InvalidPart on
       # CompleteMultipartUpload), and a fresh upload goes through.
