@@ -599,6 +599,51 @@ jobs:
             exit 1
           fi
 
+      # alma-server's own update check (server-go/internal/selfupdate) reads
+      # this: GitHub's "latest release" object, cut to the server's packages,
+      # with their addresses here. GitHub answers 60 anonymous requests an
+      # hour per address, so servers behind a shared one were told HTTP 403
+      # (Discord: Zhu_Low_Key). After the check above: what it names is there.
+      # A failure here leaves the servers on GitHub, as before.
+      - name: Publish the server's release feed
+        continue-on-error: true
+        shell: bash
+        env:
+          UPDATES_BASE_URL: https://updates.alma.now
+          R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          this="${{ inputs.version }}"
+          : > /tmp/server-assets.ndjson
+          for f in dist-electron/alma-server-"$this"-linux-*.tar.gz; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            jq -nc --arg name "$name" --arg url "$UPDATES_BASE_URL/$name" \
+              --arg digest "sha256:$(sha256sum "$f" | cut -d' ' -f1)" --argjson size "$(stat -c%s "$f")" \
+              '{name: $name, state: "uploaded", size: $size, digest: $digest, browser_download_url: $url}' >> /tmp/server-assets.ndjson
+          done
+          if [ ! -s /tmp/server-assets.ndjson ]; then
+            echo "no server packages in this leg"
+            exit 0
+          fi
+          live=$(curl -fsS --max-time 30 -H 'Cache-Control: no-cache' "$UPDATES_BASE_URL/latest-server.json" 2>/dev/null \
+                   | jq -r '.tag_name // ""' 2>/dev/null | sed 's/^v//' || true)
+          if [ -n "$live" ] && [ "$live" != "$this" ] && \
+             [ "$(printf '%s\n%s\n' "$live" "$this" | sort -V | tail -1)" = "$live" ]; then
+            echo "::warning::latest-server.json already serves v$live, newer than v$this: not replacing it"
+            exit 0
+          fi
+          jq -s --arg tag "v$this" '{tag_name: $tag, draft: false, prerelease: false, assets: .}' \
+            /tmp/server-assets.ndjson > /tmp/latest-server.json
+          cat /tmp/latest-server.json
+          for attempt in 1 2 3; do
+            if aws s3 cp /tmp/latest-server.json s3://alma-updates/latest-server.json --endpoint-url "$R2_ENDPOINT" --content-type application/json --cache-control max-age=60; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
       # "Latest" on GitHub goes to the newest version, not the last to finish.
       - name: Decide whether this is the latest release
         id: latest

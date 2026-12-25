@@ -38,6 +38,7 @@ jobs:
 
       - name: Upload yml files to Cloudflare R2
         env:
+          GH_TOKEN: ${{ github.token }}
           R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
           for f in ymls/latest*.yml; do
@@ -45,4 +46,13 @@ jobs:
             aws s3 cp "$f" "s3://alma-updates/$(basename "$f")" \
               --endpoint-url "$R2_ENDPOINT"
           done
+          # The servers' feed (publish-platform.yml), from the release's own
+          # list. Older servers ask GitHub for its latest release instead.
+          gh api "repos/${{ github.repository }}/releases/tags/v${{ github.event.inputs.version }}" \
+            | jq '{tag_name, draft, prerelease, assets: [.assets[] | select(.name | test("^alma-server-.*-linux-.*\\.tar\\.gz$"))
+                | {name, state, size, digest, browser_download_url: ("https://updates.alma.now/" + .name)}]}' > /tmp/latest-server.json
+          if [ "$(jq '.assets | length' /tmp/latest-server.json)" -gt 0 ]; then
+            aws s3 cp /tmp/latest-server.json s3://alma-updates/latest-server.json \
+              --endpoint-url "$R2_ENDPOINT" --content-type application/json --cache-control max-age=60
+          fi
           echo "Update channel rolled back to v${{ github.event.inputs.version }}"
