@@ -4,7 +4,7 @@ run-name: alma-server formula ${{ inputs.version }}
 
 # Formula/alma-server.rb, so that a Linux machine with Homebrew can
 #   brew tap yetone/alma https://github.com/yetone/alma-releases
-#   brew install alma-server
+#   brew install yetone/alma/alma-server
 # release.yml calls it once the Linux tarballs are up; run it by hand to
 # write the formula for a version already published.
 
@@ -68,8 +68,6 @@ jobs:
           tap=$(brew --repository yetone/alma)
           mkdir -p "$tap/Formula"
           cp Formula/alma-server.rb "$tap/Formula/"
-          brew trust --formula yetone/alma/alma-server || true
-          brew style yetone/alma/alma-server || echo "::warning::brew style"
           brew install yetone/alma/alma-server
           brew test yetone/alma/alma-server
           up() {
@@ -93,6 +91,7 @@ jobs:
           up "as a service" || { systemctl --user status 'homebrew*alma-server*' || true; tail -60 "$(brew --prefix)/var/log/alma-server.log"; exit 1; }
           brew services info alma-server
           brew services stop alma-server
+          brew style yetone/alma/alma-server || echo "::warning::brew style"
 
       - name: Publish the formula
         run: |

@@ -17,19 +17,18 @@ class AlmaServer < Formula
   version "$v"
   license "MIT"
 
-  on_arm do
+  if Hardware::CPU.arm?
     url "$base-arm64.tar.gz"
     sha256 "$arm64"
-  end
-  on_intel do
+  else
     url "$base-x64.tar.gz"
     sha256 "$x64"
   end
 
-  depends_on :linux
-
   # It brings its own Node.js and native modules: leave them as they are.
   skip_clean "libexec"
+
+  depends_on :linux
 
   def install
     libexec.install Dir["*"]

@@ -221,6 +221,15 @@ jobs:
       ref: ${{ needs.params.outputs.ref }}
       version: ${{ needs.params.outputs.version }}
 
+  # The Homebrew formula of the same tarballs (Linux).
+  brew-server:
+    needs: [params, publish-win-linux]
+    uses: ./.github/workflows/brew-server.yml
+    permissions:
+      contents: write
+    with:
+      version: ${{ needs.params.outputs.version }}
+
   publish-mac:
     needs: [params, build-mac-arm64, build-mac-x64]
     uses: ./.github/workflows/publish-platform.yml
