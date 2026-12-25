@@ -1,0 +1,109 @@
+name: alma-server formula
+
+run-name: alma-server formula ${{ inputs.version }}
+
+# Formula/alma-server.rb, so that a Linux machine with Homebrew can
+#   brew tap yetone/alma https://github.com/yetone/alma-releases
+#   brew install alma-server
+# release.yml calls it once the Linux tarballs are up; run it by hand to
+# write the formula for a version already published.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Released version (e.g. 0.4.3059)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: brew-server
+  cancel-in-progress: false
+
+jobs:
+  formula:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          ref: main
+
+      - name: Write the formula
+        run: |
+          sha() {
+            for i in $(seq 1 30); do
+              d=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" \
+                -q ".assets[]|select(.name==\"alma-server-$VERSION-linux-$1.tar.gz\")|.digest" || true)
+              [ -n "$d" ] && { echo "${d#sha256:}"; return; }
+              sleep 20
+            done
+            echo "::error::alma-server-$VERSION-linux-$1.tar.gz is not published" >&2
+            exit 1
+          }
+          x64=$(sha x64)
+          arm64=$(sha arm64)
+          mkdir -p Formula
+          sh scripts/brew-formula.sh "$VERSION" "$x64" "$arm64" > Formula/alma-server.rb
+          cat Formula/alma-server.rb
+
+      # What a user installs has to start, by hand and as a service.
+      - name: Install and run it
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew --version
+          brew tap yetone/alma "https://github.com/$GITHUB_REPOSITORY"
+          tap=$(brew --repository yetone/alma)
+          mkdir -p "$tap/Formula"
+          cp Formula/alma-server.rb "$tap/Formula/"
+          brew trust --formula yetone/alma/alma-server || true
+          brew style yetone/alma/alma-server || echo "::warning::brew style"
+          brew install yetone/alma/alma-server
+          brew test yetone/alma/alma-server
+          up() {
+            for i in $(seq 1 60); do
+              curl -fsS http://127.0.0.1:23001/api/health && { echo; return 0; }
+              sleep 1
+            done 2>/dev/null
+            echo "::error::$1: the server did not answer"
+            return 1
+          }
+          alma-server > server.log 2>&1 &
+          pid=$!
+          up "by hand" || { tail -60 server.log; exit 1; }
+          alma-server status
+          kill "$pid"; wait "$pid" || true
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          for i in $(seq 1 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          brew services start alma-server
+          up "as a service" || { systemctl --user status 'homebrew*alma-server*' || true; tail -60 "$(brew --prefix)/var/log/alma-server.log"; exit 1; }
+          brew services info alma-server
+          brew services stop alma-server
+
+      - name: Publish the formula
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/alma-server.rb
+          git diff --cached --quiet && { echo "unchanged"; exit 0; }
+          git commit -m "alma-server $VERSION (formula)"
+          for i in 1 2 3 4 5; do
+            git push origin HEAD:main && exit 0
+            sleep 5
+            git pull --rebase origin main
+          done
+          exit 1
