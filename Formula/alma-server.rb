@@ -5,19 +5,18 @@ class AlmaServer < Formula
   version "0.4.3059"
   license "MIT"
 
-  on_arm do
+  if Hardware::CPU.arm?
     url "https://github.com/yetone/alma-releases/releases/download/v0.4.3059/alma-server-0.4.3059-linux-arm64.tar.gz"
     sha256 "99cd48de7a95f96de5519c7510b1a5e957940955bbb5ce5501de49850ae96702"
-  end
-  on_intel do
+  else
     url "https://github.com/yetone/alma-releases/releases/download/v0.4.3059/alma-server-0.4.3059-linux-x64.tar.gz"
     sha256 "267e35a1bb30a980d3774dc14b84b3ace02dde8affdac257a4208576d9aa7b0c"
   end
 
-  depends_on :linux
-
   # It brings its own Node.js and native modules: leave them as they are.
   skip_clean "libexec"
+
+  depends_on :linux
 
   def install
     libexec.install Dir["*"]
