@@ -2,15 +2,15 @@
 class AlmaServer < Formula
   desc "Alma without a desktop, on your own Linux server"
   homepage "https://alma.now/docs/guide/server"
-  version "0.4.3078"
+  version "0.4.3079"
   license "MIT"
 
   if Hardware::CPU.arm?
-    url "https://github.com/yetone/alma-releases/releases/download/v0.4.3078/alma-server-0.4.3078-linux-arm64.tar.gz"
-    sha256 "7d052e85b4bcda4f3446766de3d28102ee22d9b60d17c05d213c882aa3e0afb1"
+    url "https://github.com/yetone/alma-releases/releases/download/v0.4.3079/alma-server-0.4.3079-linux-arm64.tar.gz"
+    sha256 "919f8370bc52e0bbff979d5735d1964e362aa1d5e3a3492723ca228f11789b5b"
   else
-    url "https://github.com/yetone/alma-releases/releases/download/v0.4.3078/alma-server-0.4.3078-linux-x64.tar.gz"
-    sha256 "c3460d1acdbef36c68cdfaca058b755142969e2f30dcdf29eadbecbf9e75e223"
+    url "https://github.com/yetone/alma-releases/releases/download/v0.4.3079/alma-server-0.4.3079-linux-x64.tar.gz"
+    sha256 "2d282b288991c111fdc9690f88bdf9472cf24bb26bfc381021a7f647a952cc51"
   end
 
   # It brings its own Node.js and native modules: leave them as they are.
