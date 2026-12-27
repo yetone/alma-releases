@@ -321,7 +321,20 @@ jobs:
             )
           fi
 
-          echo "$CHANGELOG" > /tmp/changelog.md
+          # The model's answer sometimes opens with a stray piece of its own
+          # thinking (v0.4.3125's Mac one: "   only that.## 0.4.3125"). Copied
+          # into latest*.yml, those extra leading spaces make the whole list
+          # invalid YAML and the Electron updater refuses it. Start at the
+          # first heading, with no spaces around the text.
+          printf '%s\n' "$CHANGELOG" | python3 -c '
+          import re, sys
+          text = sys.stdin.read().strip()
+          if not text.startswith("#"):
+              m = re.search(r"(?:^|(?<=[\s.:!?]))#{2,4} \S", text[:600], re.M)
+              if m:
+                  text = text[m.start():]
+          print(text)
+          ' > /tmp/changelog.md
           echo "Generated changelog:"
           cat /tmp/changelog.md
 
@@ -401,6 +414,11 @@ jobs:
               while IFS= read -r line; do
                 echo "  $line" >> "$yml_file"
               done < /tmp/changelog.md
+              # YAML takes the block's indent from its first line of text.
+              if ! awk '/^releaseNotes: \|$/ { on = 1; next } on && NF { exit ($0 ~ /^  [^ ]/) ? 0 : 1 }' "$yml_file"; then
+                echo "::error::$yml_file: the release notes start with extra spaces, which is invalid YAML"
+                exit 1
+              fi
               echo "Updated $yml_file with release notes"
             fi
           done
